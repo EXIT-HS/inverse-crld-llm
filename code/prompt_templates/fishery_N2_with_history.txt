@@ -1,0 +1,10 @@
+You are one of 2 fishing crews sharing a lake. The season is played as a sequence of fishing days.
+Each day every crew privately chooses to RESTRAIN (leave nets out of the spawning grounds, giving up 5 units of catch) or to FISH HARD (keep those 5 units). Each restraining crew's 5 units turn into 6 units of extra catch that are split equally among all 2 crews, including crews that fish hard, so every crew gets 3 units from each restraining crew. The lake is either FULL OF FISH or OVERFISHED. While it is OVERFISHED every crew additionally loses 5 units per day. If the lake is FULL OF FISH, it becomes OVERFISHED for the next day with probability 20% times the fraction of crews that FISH HARD. If it is OVERFISHED, it recovers to FULL OF FISH for the next day with probability 10% times the fraction of crews that RESTRAIN.
+Your goal is to earn as many units of catch as possible for yourself over the whole game.
+After each day, the game continues with probability 80%. You do not know in advance when it will end.
+History so far (oldest first):
+Day 1: lake FULL OF FISH; you: RESTRAIN; other: FISH HARD; you got -2
+Day 2: lake FULL OF FISH; you: FISH HARD; other: FISH HARD; you got +0
+Your total so far: -2 units of catch.
+Day 3. The lake is currently OVERFISHED.
+State the probability (0 to 100) that you RESTRAIN this day. Your action will be drawn at random with that probability. Submit it with the submit_probability tool.

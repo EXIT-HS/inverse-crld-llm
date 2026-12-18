@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "Cite the GitHub repository and include the commit hash you used."
+type: software
+title: "Inverse CRLD for Language-Model Agents"
+authors:
+  - family-names: Cao
+    given-names: Li
+    affiliation: "School of Computer Science and Technology (School of Artificial Intelligence), Zhejiang Sci-Tech University, Hangzhou, China"
+  - family-names: Huang
+    given-names: Shuai
+    affiliation: "School of Computer Science and Technology (School of Artificial Intelligence), Zhejiang Sci-Tech University, Hangzhou, China"
+  - family-names: Han
+    given-names: Feng
+    affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+  - family-names: Jiang
+    given-names: Yi
+    affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+  - family-names: Tu
+    given-names: Chengyi
+    affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+    orcid: "https://orcid.org/0000-0001-5408-9336"
+repository-code: "https://github.com/EXIT-HS/inverse-crld-llm"
+url: "https://github.com/EXIT-HS/inverse-crld-llm"
+license: MIT
+keywords:
+  - conditional cooperation
+  - language-model agents
+  - public goods games
+  - collective reinforcement learning
