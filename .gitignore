@@ -1,0 +1,27 @@
+# Local environments, caches and credentials
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.nbc
+*.nbi
+.pytest_cache/
+.env
+.env.*
+*.pem
+*.key
+
+# Local runs, including live provider output
+/work/
+/work_*/
+/paper-results/
+/llm_*.json
+*.json.lock
+*.json.tmp
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
