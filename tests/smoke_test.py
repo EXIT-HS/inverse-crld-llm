@@ -1,4 +1,3 @@
-"""Check the archived sessions and likelihoods without fitting or calling a provider."""
 import json
 import math
 from pathlib import Path
@@ -38,7 +37,6 @@ def replay(record):
         raise ValueError("Unexpected game settings")
     if specs != [s["spec"] for s in sessions]:
         raise ValueError(f"Session design mismatch: {model} {block}")
-    # Supply recorded tool replies in the same round, session and player order.
     replies = iter((s["decisions"][t]["raw"][i], None, None)
                    for t in range(20) for s in sessions
                    for i, agent in enumerate(s["spec"]["agents"]) if agent == "llm")

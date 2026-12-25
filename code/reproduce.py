@@ -1,4 +1,4 @@
-"""Verify the paper's selected fits against the raw sessions and regenerate tables."""
+"""Verify fits and regenerate tables."""
 import argparse
 import hashlib
 import json

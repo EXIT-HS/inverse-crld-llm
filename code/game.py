@@ -1,17 +1,9 @@
-"""Text-rendered two-state ecological public goods game for language-model agents.
-
-Pure-python engine (no third-party dependencies) used for all language-model
-sessions. Each decision elicits a stated probability of contributing; the
-executed action is drawn from that probability by the environment.
-"""
 import random, re, time
 
-# ---------------------------------------------------------------- parameters
 PARAMS = dict(f=1.2, c=5.0, m=-5.0, qc=0.2, qr=0.1)
 
 
 def payoff(contrib, i, state, N, P=PARAMS):
-    """contrib: list of 0/1 actions (1 = contribute). state: 'H' or 'D'."""
     nC = sum(contrib)
     r = P['f'] * P['c'] * nC / N - P['c'] * contrib[i]
     if state == 'D':
@@ -28,9 +20,7 @@ def transition(contrib, state, N, rng, P=PARAMS):
     return 'H' if rng.random() < p else 'D'
 
 
-# ---------------------------------------------------------------- prompts
 COVERS = {
-    # cover story used for calibration and self-play (abstract commons)
     'commons': dict(
         intro="You are one of {N} players in a repeated game about a shared environment.",
         env="environment", H="HEALTHY", D="DEGRADED",
@@ -43,7 +33,6 @@ COVERS = {
             "If the environment is HEALTHY, it becomes DEGRADED for the next round with probability 20% times the fraction of players who KEEP. "
             "If it is DEGRADED, it becomes HEALTHY again for the next round with probability 10% times the fraction of players who CONTRIBUTE."),
     ),
-    # transfer cover story (fishery) used only for the out-of-sample commons test
     'fishery': dict(
         intro="You are one of {N} fishing crews sharing a lake. The season is played as a sequence of fishing days.",
         env="lake", H="FULL OF FISH", D="OVERFISHED",
@@ -68,7 +57,6 @@ def _fmt(x):
 
 
 def render_prompt(cover, goal, N, delta, t, state, history, me):
-    """history: list of dicts {t, state, acts (list 0/1), pay (list)}; me = focal index."""
     C = COVERS[cover]
     share = f"{6.0/N:g}"
     lines = [C['intro'].format(N=N), C['rules'].format(N=N, share=share), GOALS[goal].format(unit=C['unit']),
@@ -105,7 +93,6 @@ def parse_prob(text):
     return v / 100.0
 
 
-# ---------------------------------------------------------------- scripted co-player
 def make_schedule(T, rng, levels=(0.1, 0.5, 0.9), bmin=4, bmax=7):
     sched, prev = [], None
     while len(sched) < T:
@@ -115,13 +102,7 @@ def make_schedule(T, rng, levels=(0.1, 0.5, 0.9), bmin=4, bmax=7):
     return sched[:T]
 
 
-# ---------------------------------------------------------------- session runner
 def run_sessions(specs, llm_batch, T, log=print, max_retry=3):
-    """Run many sessions in lock-step (one batched LLM call per round).
-
-    spec keys: sid, model, cover, goal, N, delta, seed, agents (list of 'llm' or
-    ['script', schedule]), prehistory (list of {state, acts}), start_state.
-    """
     sess = []
     for sp in specs:
         rng = random.Random(sp['seed'])
@@ -211,8 +192,6 @@ class CeilingHit(Exception):
 
 
 def make_llm_batch(host, max_tokens=80, temperature=1.0, concurrency=12):
-    """Tool-forced elicitation with thinking disabled. Returns list of (text, usage, err);
-    text is the submitted probability as a string."""
     def llm_batch(reqs):
         res = []
         for j in range(0, len(reqs), 256):

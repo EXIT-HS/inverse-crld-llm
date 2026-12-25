@@ -1,10 +1,3 @@
-"""File-lock task-parallel driver for the estimation and simulation analyses.
-
-python run3.py make  DATA OUT       -> writes OUT/tasks_<stage>.json for all stages
-python run3.py work  DATA OUT STAGE -> worker: claims tasks via O_EXCL lock files, writes OUT/<stage>/<task>.json
-python run3.py merge DATA OUT STAGE -> merges OUT/<stage>/*.json into OUT/<stage>.json
-Stages: fit, boot, sim, phase, phase2, gsize, recov, falsify
-"""
 import sys, os, json, glob, time, zlib
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -66,14 +59,12 @@ def calib_specs(DATA, model):
     return [s['spec'] for s in D['sessions']]
 
 
-# ----------------------------------------------------------------------------- tasks
 def t_fit(DATA, OUT, model, cls, fold):
     D = data(DATA, model)
     sids, by = sessions_of(D['A'])
     tr = D['A'] if fold is None else [e for s in sids if s != sids[fold] for e in by[s]]
     init_dir = os.environ.get('FIT_INIT_DIR')
     if init_dir:
-        # polishing pass: start from the previous optimum and add fresh random starts (independent seed)
         with open(os.path.join(init_dir, safe(f'{model}|{cls}|{fold}') + '.json')) as fh:
             prev = json.load(fh)
         ns = int(os.environ.get('FIT_NSTART_FULL', '60')) if fold is None else int(os.environ.get('FIT_NSTART_FOLD', '24'))
@@ -81,7 +72,6 @@ def t_fit(DATA, OUT, model, cls, fold):
         runs = prev.get('runs', [None]) + r['runs']
         r['nll_prev'] = prev['nll']
         if fold is not None and os.environ.get('FIT_EXTRA_INIT_FULL'):
-            # additional start at the full-sample estimate (selection is still by training likelihood only)
             with open(os.environ['FIT_EXTRA_INIT_FULL']) as fh:
                 fu = {(q['model'], q['cls']): q['u'] for q in json.load(fh) if q['fold'] is None}[(model, cls)]
             r2 = ic.fit(cls, tr, nstart=0, seed=0, init=fu)
@@ -140,7 +130,6 @@ def t_sim(DATA, OUT, model, cls, ci, Np):
         for _ in range(NSIM_PER):
             r = ic.simulate(cls, th, sig, lam, tau, N, delta, 20, pre, st, rng, Np=Np)
             co.append(r['coop']); hl.append(r['healthy']); tr.append(r['traj'])
-            # healthy-state-only mean contribution (nan if never healthy)
             ys = [rr['stated'] for rr in r['recs']]
             hs = [np.mean(y) for y, s_ in zip(ys, r['states']) if s_ == 0]
             trs.append(float(np.mean(hs)) if hs else float('nan'))
@@ -168,8 +157,6 @@ NPGRID = [round(x, 2) for x in np.arange(1.10, 6.001, 0.05)]
 
 
 def t_gsize(DATA, OUT, model):
-    """Group-size analyses for BL: (i) N_p profile with calibration intercepts fixed; (ii) true N with
-    intercepts (bH, bD) re-estimated on each four-player block; (iii) N_p profile with intercepts free."""
     r = full_fits(OUT)[(model, 'BL')]
     u = np.array(r['u'])
     D = data(DATA, model)
@@ -178,8 +165,6 @@ def t_gsize(DATA, OUT, model):
         prof = [-ic.negll('BL', u, D[b], Np=g) / ic.n_obs(D[b]) for g in NPGRID]
         out['profile'][b] = prof
         out['fit'][b] = NPGRID[int(np.argmax(prof))]
-        # (ii) true N with intercepts (bH, bD) re-estimated on the four-player block (wide bounds);
-        # (iii) N_p profile with intercepts re-estimated at every N_p
         from scipy.optimize import minimize
         def refit_b(Np):
             best = None
@@ -212,7 +197,6 @@ def _synth_calib(DATA, model, cls, u, rng):
 
 
 def t_recov(DATA, OUT, model, gen, rep):
-    """Model and parameter recovery on the calibration design."""
     u = full_fits(OUT)[(model, gen)]['u']
     rng = np.random.default_rng(seed(model, gen, 'recov', rep))
     eps = _synth_calib(DATA, model, gen, u, rng)
@@ -224,10 +208,6 @@ def t_recov(DATA, OUT, model, gen, rep):
 
 
 def t_falsify(DATA, OUT, model, gen, rep):
-    """Falsification test of the N_p procedure: a fitted RE or SB agent (group-size-invariant)
-    or a fitted BL planner (positive control) generates synthetic calibration data and four-player
-    self-play; BL is fitted to the synthetic calibration data and its N_p profile is computed on
-    the synthetic four-player data."""
     u = full_fits(OUT)[(model, gen)]['u']
     rng = np.random.default_rng(seed(model, gen, 'fals', rep))
     eps = _synth_calib(DATA, model, gen, u, rng)
@@ -281,7 +261,6 @@ def make_tasks(DATA, OUT):
     T['recov'] = [dict(id=f'{m}|{g}|{r}', args=[m, g, r]) for m in M for g in ic.CLASSES for r in range(NREC)]
     T['falsify'] = [dict(id=f'{m}|{g}|{r}', args=[m, g, r]) for m in M for g in ('RE', 'SB', 'BL') for r in range(2)]
     for st, tl in T.items():
-        # heavy classes first
         order = {'BL': 0, 'TD': 1, 'SB': 2, 'RE': 3, 'ST': 4}
         tl.sort(key=lambda t: min([order.get(a, 5) for a in t['args'] if isinstance(a, str)] + [5]))
         with open(os.path.join(OUT, f'tasks_{st}.json'), 'w') as fh:
@@ -359,7 +338,6 @@ def merge(DATA, OUT, stage):
         raise ValueError(f'{stage}: {len(missing)} missing, {len(extra)} unexpected results. '
                          f'Examples: {sorted(missing | extra)[:3]}')
     res = []
-    # Bootstrap order affects the assignment of random draws in t_sim.
     for name in sorted(found):
         with (directory / name).open() as fh:
             row = json.load(fh)

@@ -1,19 +1,3 @@
-"""Inverse collective reinforcement-learning dynamics (inverse CRLD).
-
-Behavioural model classes (all predict the logit eta_t of the stated contribution probability):
-  ST  static            eta = b_s + k*l(delta)
-  RE  reactive          eta = b_s + k*l(delta) + r_o*(o_{t-1}-1/2) + r_a*(a_{t-1}-1/2)
-  SB  smoothed belief   eta = b_s + k*l(delta) + w*(pi_t - 1/2);  pi_{t+1} = pi_t + alpha*(o_t - pi_t)
-                        (tracks the others like BL, but has no planning model of the game)
-  TD  model-free temporal-difference learning (expected SARSA, fictive update kappa, initial advantage q0)
-  BL  model-based belief learning: pooled belief pi_t about each other player's contribution rate;
-      action values from exact evaluation of the agent's current policy in the known game
-      (one policy-iteration step per round)
-Horizon in TD/BL: gamma = GMAX*sigmoid(g0 + g1*l(delta)), GMAX = 0.999 (g1 unrestricted in sign).
-Observation model (all classes): stated probabilities are binned at 5-point resolution (21 categories,
-interval-censored on the logit scale); P(c) = (1-lam)*[Phi((zhi-eta-u)/sig) - Phi((zlo-eta-u)/sig)] + lam/21,
-with an agent-session random intercept u ~ N(0, tau^2) integrated by 15-point Gauss-Hermite quadrature.
-"""
 import json, math
 import numpy as np
 from scipy.optimize import minimize
@@ -50,7 +34,6 @@ def pay(a_self, n_other_c, s, N):
     return r + (GP['m'] if s == 1 else 0.0)
 
 
-# ----------------------------------------------------------------------------- data
 def episodes_from_session(sess, block):
     sp = sess['spec']
     N = sp['N']
@@ -85,10 +68,7 @@ def load_model_data(files):
     return out
 
 
-# ----------------------------------------------------------------------------- environment expectations
 def exp_RT(pi, N):
-    """Expected reward R[s][a] and P(healthy next) TH[s][a] when each of the N-1 others contributes with
-    probability pi. Linear in the expected number of contributors, so N may be a perceived size."""
     eo = (N - 1) * pi
     R = [[0.0, 0.0], [0.0, 0.0]]
     TH = [[0.0, 0.0], [0.0, 0.0]]
@@ -101,7 +81,6 @@ def exp_RT(pi, N):
 
 
 def exp_RT_state(pis, N):
-    """As exp_RT but with state-specific contribution probabilities of the others (pis[s])."""
     RH, THH = exp_RT(pis[0], N)
     RD, THD = exp_RT(pis[1], N)
     return [RH[0], RD[1]], [THH[0], THD[1]]
@@ -118,7 +97,6 @@ def plan_Q(R, TH, x, g):
     return [[R[s][a] + g * (TH[s][a] * VH + (1 - TH[s][a]) * VD) for a in (0, 1)] for s in (0, 1)]
 
 
-# ----------------------------------------------------------------------------- model classes
 CLASSES = ['ST', 'RE', 'SB', 'TD', 'BL']
 PNAMES = dict(ST=['bH', 'bD', 'k'], RE=['bH', 'bD', 'k', 'ro', 'ra'], SB=['bH', 'bD', 'k', 'w', 'alpha', 'pi0'],
               TD=['alpha', 'beta', 'bH', 'bD', 'g0', 'g1', 'kappa', 'q0'],
@@ -232,13 +210,11 @@ def episode_eta(cls, th, ep, Np=None):
 
 
 def cat_probs(eta, sig, lam, u=0.0):
-    """Category probabilities (len(eta) x NCAT) given eta (array) and a shift u."""
     e = (np.asarray(eta) + u)[:, None]
     return (1 - lam) * (ndtr((ZHI[None, :] - e) / sig) - ndtr((ZLO[None, :] - e) / sig)) + lam / NCAT
 
 
 def episode_loglik(cs, es, sig, lam, tau):
-    """Marginal log-likelihood of one agent-session (random intercept integrated)."""
     if len(cs) == 0:
         return 0.0
     e = es[:, None] + tau * GH_X[None, :]
@@ -268,7 +244,6 @@ def n_obs(eps):
 
 
 def fit(cls, eps, nstart=12, seed=0, init=None, fixed=None):
-    """fixed: dict index->value of transformed parameters held fixed."""
     rng = np.random.default_rng(seed)
     bnds = list(BOUNDS[cls])
     free = [i for i in range(len(bnds)) if not fixed or i not in fixed]
@@ -319,8 +294,6 @@ def fit(cls, eps, nstart=12, seed=0, init=None, fixed=None):
 
 
 def evaluate(cls, u, eps, Np=None):
-    """Prequential (random-intercept-marginal) log-likelihood, number of decisions, and
-    population-mean predictions for R^2."""
     import inv3fast
     th, sig, lam, tau = split_u(cls, u)
     P = inv3fast.pack(eps)
@@ -332,7 +305,6 @@ def evaluate(cls, u, eps, Np=None):
 
 
 def mean_y(eta, sig, lam, tau):
-    """Expected stated probability (category midpoints) marginal over noise, lapse and random intercept."""
     eta = np.atleast_1d(np.asarray(eta, float))
     out = np.zeros(len(eta))
     for x, w in zip(GH_X, GH_W):
@@ -340,7 +312,6 @@ def mean_y(eta, sig, lam, tau):
     return out
 
 
-# ----------------------------------------------------------------------------- simulation
 def draw_y(eta, sig, lam, rng):
     if rng.random() < lam:
         return YMID[rng.integers(NCAT)]
@@ -350,9 +321,6 @@ def draw_y(eta, sig, lam, rng):
 
 
 def simulate(cls, th, sig, lam, tau, N, delta, T, prehistory, start_state, rng, Np=None, schedule=None):
-    """Simulate one session. All N players are independent twins unless `schedule` is given, in which
-    case player 1 is the scripted partner (N must be 2). Returns per-round mean stated contribution
-    of the twins, healthy indicator and full records."""
     n_tw = N if schedule is None else 1
     agents = [Agent(cls, th, delta, N, Np=Np) for _ in range(n_tw)]
     us = [tau * rng.standard_normal() for _ in range(n_tw)]
@@ -386,7 +354,6 @@ def simulate(cls, th, sig, lam, tau, N, delta, T, prehistory, start_state, rng, 
 
 
 def synth_session_record(sp, recs):
-    """Wrap simulated rounds into a session record compatible with episodes_from_session."""
     N = sp['N']
     dec = []
     for t, rr in enumerate(recs):
@@ -395,14 +362,7 @@ def synth_session_record(sp, recs):
     return dict(spec=sp, prehistory=[], decisions=dec)
 
 
-# ----------------------------------------------------------------------------- deterministic maps
 def det_map(cls, th, sig, lam, tau, N, delta, x0, Np=None, steps=6000, tol=1e-10):
-    """Deterministic (expected) learning dynamics of N identical agents. Others contribute with the
-    expected stated probability (observation noise, lapse and random intercept integrated).
-    TD: expected update dQ(s,a) = alpha*rho(s)*w(a|s)*(target - Q), w = x(a|s) + kappa*(1 - x(a|s)),
-        rho = stationary state distribution of the current joint policy.
-    BL: belief moves toward the stationary-weighted expected contribution of the others; one
-        policy-iteration step per update. Returns attracting expected contribution [xbar_H, xbar_D]."""
     b = [th['bH'], th['bD']]
     beta = th.get('beta', 0.0)
     g = gamma_of(th, delta) if cls in ('TD', 'BL') else 0.0

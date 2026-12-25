@@ -1,5 +1,3 @@
-"""Writes one source-data CSV per figure panel (the values plotted) from the postprocess outputs.
-Usage: python source_data.py PP_DIR RES_DIR OUT_DIR"""
 import sys, os, json
 import numpy as np, pandas as pd
 import inv3 as ic
@@ -15,10 +13,10 @@ w = lambda df, name: df.to_csv(os.path.join(OUT, name), index=False)
 # Fig 1c
 w(pd.concat([part.groupby(['m', 'block', 'pre', 'delta']).coop.mean().reset_index()
              for part in (S[S.block != 'A'], S[S.block == 'A'])]), 'Fig1c_mean_stated_by_condition.csv')
-# Model comparison (Fig 3)
+# Fig 3
 w(T[['m', 'cls', 'cv', 'two', 'four', 'four_Np2', 'B', 'E', 'F', 'C', 'D', 'aic', 'bic']], 'Fig3abc_loglik_per_decision.csv')
 w(pd.read_csv(os.path.join(PP, 'recovery_aic.csv')), 'Fig3d_model_recovery_AIC.csv')
-# Model-free signatures (Fig 2)
+# Fig 2
 w(pd.read_csv(os.path.join(PP, 'hx2_first.csv')), 'Fig2a_first_decision_2x2.csv')
 H = pd.read_csv(os.path.join(PP, 'probe.csv'))
 w(H.groupby(['m', 'N', 'delta']).y.mean().reset_index(), 'Fig2b_probe_by_model.csv')
@@ -27,7 +25,7 @@ q = L[(L['first'] == False) & (L.state == 'H') & L.block.isin(['E', 'C', 'D'])].
 w(q.groupby(['m', 'block', 'o_prev']).y.mean().reset_index(), 'Fig2d_response_to_fraction_of_others.csv')
 w(pd.read_csv(os.path.join(PP, 'validity.csv')), 'Fig2e_validity_contexts.csv')
 w(S[S.block == 'B'].groupby(['m', 'pre', 'delta']).coop.mean().reset_index(), 'Fig2f_selfplay_by_horizon.csv')
-# Fig 4 and ED Fig 4
+# Fig 4 / ED Fig 4
 w(CLP, 'Fig4_EDFig4_closed_loop_sessions.csv')
 # Fig 5
 GS = json.load(open(os.path.join(RES, 'gsize.json')))
@@ -37,7 +35,7 @@ profiles['relative_ll'] = profiles.ll - profiles.groupby(['model', 'block']).ll.
 w(profiles, 'Fig5a_Np_profiles.csv')
 w(pd.read_csv(os.path.join(PP, 'falsify.csv')), 'Fig5b_falsification_Np.csv')
 w(pd.read_csv(os.path.join(PP, 'groupsize.csv')), 'Fig5b_language_model_Np.csv')
-# Fig 5c (same class order as the graph)
+# Fig 5c
 four = CLP[(CLP.N == 4) & CLP.cls.isin(['TD', 'BL', 'BLN2', 'SB', 'RE'])]
 w(four.groupby(['m', 'cls'])[['pred', 'obs']].mean().reset_index(), 'Fig5c_four_player_means.csv')
 # ED Fig 2

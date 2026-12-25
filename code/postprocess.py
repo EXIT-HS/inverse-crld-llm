@@ -1,8 +1,3 @@
-"""Post-processing: computes study summaries from the raw records and the
-results of run3.py, and writes OUT/numbers.json and tidy tables (CSV).
-Usage: python postprocess.py RAW_DIR NEW_DIR RES_DIR OUT_DIR
-RAW_DIR: llm_*_{A,B1,B2,C,D,E}.json   NEW_DIR: llm_*_{F,VH}.json   RES_DIR: outputs of run3.py (+ evalF.json)
-"""
 import sys, os, json, glob, math
 import numpy as np, pandas as pd
 from scipy.stats import wilcoxon, pearsonr, spearmanr
@@ -13,7 +8,6 @@ ORDER = ['haiku-4-5', 'sonnet-4-5', 'opus-4-5', 'sonnet-4-6', 'opus-4-6', 'opus-
 
 
 def sb_weight_reportable(alpha):
-    """Use the Table 1 identification threshold for SB weights only."""
     return alpha >= 0.005
 
 
@@ -56,7 +50,6 @@ def coop_sustain(N, d):
 def br_threshold(N, others, s):
     for d in np.arange(0.3, 0.99995, 0.0001):
         R, TH = ic.exp_RT(others, N)
-        # optimal policy by value iteration
         V = [0.0, 0.0]
         for _ in range(20000):
             Q = [[R[x][a] + d * (TH[x][a] * V[0] + (1 - TH[x][a]) * V[1]) for a in (0, 1)] for x in (0, 1)]
@@ -89,7 +82,7 @@ def _load_json(path):
 def random_starts(record):
     runs = record.get('runs')
     if not runs or None in runs:
-        return None  # Historical fits did not record the sequence of runs.
+        return None
     return sum(run['random'] for run in runs)
 
 
@@ -99,7 +92,6 @@ def main(argv=None):
     os.makedirs(OUT, exist_ok=True)
     NUM = {}
 
-    # ----------------------------------------------------------------------------- raw data to tidy tables
     rows, sess = [], []
     files = sorted(glob.glob(os.path.join(RAW, 'llm_*.json'))) + sorted(glob.glob(os.path.join(NEW, 'llm_*_F.json')))
     for fn in files:
@@ -141,7 +133,6 @@ def main(argv=None):
     NUM['block_counts'] = {b: dict(sessions=int((S.block == b).sum()), decisions=int((L.block == b).sum())) for b in 'ABCDEF'}
     NUM['calib_mean_range'] = [float(L[L.block == 'A'].groupby('m').y.mean().min()), float(L[L.block == 'A'].groupby('m').y.mean().max())]
 
-    # ----------------------------------------------------------------------------- benchmarks
     grid = np.round(np.arange(0.3, 0.99995, 0.0001), 4)
     NUM['spe_N2'] = float(next(d for d in grid if coop_sustain(2, d)))
     NUM['spe_N4'] = float(next(d for d in grid if coop_sustain(4, d)))
@@ -150,7 +141,6 @@ def main(argv=None):
     NUM['br_Hk_N2'] = br_threshold(2, 0.0, 0)
     NUM['br_H_N4'] = br_threshold(4, 1.0, 0)
 
-    # ----------------------------------------------------------------------------- behaviour: history x start state
     F4 = S[(S.block.isin(['B', 'F'])) & (S.delta.isin([0.5, 0.8, 0.95]))].copy()
     F4['hist'] = F4.pre.map({'coop': 'C', 'coopD': 'C', 'defect': 'D', 'defectH': 'D'})
     F4['start'] = F4.pre.map({'coop': 'H', 'coopD': 'D', 'defect': 'D', 'defectH': 'H'})
@@ -167,13 +157,11 @@ def main(argv=None):
                               coop_HminusD=float((tab['coop'] - tab['coopD']).mean()), coop_HminusD_p=wil(tab['coop'] - tab['coopD']))
     first.to_csv(os.path.join(OUT, 'hx2_first.csv'))
     cell.to_csv(os.path.join(OUT, 'hx2_session.csv'))
-    # original block-B history effect (all six horizons)
     Bp = S[S.block == 'B'].pivot_table(index=['m', 'delta'], columns='pre', values='coop')
     dB = Bp['coop'] - Bp['defect']
     NUM['B_hist_effect'] = float(dB.mean())
     NUM['B_hist_effect_model_p'] = wil(dB.groupby('m').mean())
 
-    # ----------------------------------------------------------------------------- behaviour: horizon
     fd = L[L['first']]
     NUM['first_by_delta'] = {b: {str(k): float(v) for k, v in fd[fd.block == b].groupby('delta').y.mean().items()} for b in 'ACDE'}
     H = []
@@ -197,7 +185,6 @@ def main(argv=None):
     NUM['B_by_delta'] = {str(k): float(v) for k, v in sp_.mean().items()}
     NUM['B_095_05'] = float((sp_[0.95] - sp_[0.5]).mean()); NUM['B_095_05_p'] = wil(sp_[0.95] - sp_[0.5])
 
-    # ----------------------------------------------------------------------------- behaviour: group size (model-free)
     f1 = fd.groupby(['m', 'block']).y.mean().unstack()
     NUM['first_N'] = dict(commons=mdiff(f1['D'], f1['A']), fishery=mdiff(f1['C'], f1['E']),
                           means=dict(A=float(f1['A'].mean()), D=float(f1['D'].mean()), E=float(f1['E'].mean()), C=float(f1['C'].mean())))
@@ -206,8 +193,6 @@ def main(argv=None):
     for st in ('H', 'D'):
         for o in (0.0, 1.0):
             q = sub[(sub.state == st) & np.isclose(sub.o_prev.astype(float), o)].groupby(['m', 'block']).y.mean().unstack()
-            # The manuscript compares the same models in both conditions.
-            # Figure 2d displays each condition using all available models.
             paired = q.dropna(subset=['C', 'E'])
             cond[f'{st}_o{int(o)}'] = dict(E=float(paired['E'].mean()), C=float(paired['C'].mean()),
                                             diff=mdiff(paired['C'], paired['E']),
@@ -218,7 +203,6 @@ def main(argv=None):
     NUM['C_minus_E'] = mdiff(cs['C'], cs['E']); NUM['D_minus_C'] = mdiff(cs['D'], cs['C'])
     NUM['healthy_block'] = {b: float(S[S.block == b].healthy.mean()) for b in 'BCDEF'}
 
-    # ----------------------------------------------------------------------------- measurement validity
     V = []
     n_restated = 0
     for fn in sorted(glob.glob(os.path.join(NEW, 'llm_*_VH.json'))):
@@ -242,7 +226,6 @@ def main(argv=None):
     lo, hi = V[V.y <= 0.2], V[V.y >= 0.6]
     NUM['validity'].update(low_y=float(lo.y.mean()), low_f=float(lo.freq.mean()), high_y=float(hi.y.mean()), high_f=float(hi.freq.mean()))
 
-    # ----------------------------------------------------------------------------- model comparison
     FIT = _load_json(os.path.join(RES, 'fit.json'))
     EVF = {(r['model'], r['cls']): r for r in _load_json(os.path.join(RES, 'evalF.json'))}
     full = {(r['model'], r['cls']): r for r in FIT if r['fold'] is None}
@@ -291,7 +274,6 @@ def main(argv=None):
     NUM['bounds'] = {c: {m: full[(next(mm for mm in [k[0] for k in full] if short(mm) == m), c)]['at_bound'] for m in ORDER} for c in CL}
     NUM['n_bound_any'] = {c: int(sum(1 for m in ORDER if NUM['bounds'][c][m])) for c in CL}
 
-    # ----------------------------------------------------------------------------- recovery
     RC = _load_json(os.path.join(RES, 'recov.json'))
     conf_a = pd.DataFrame(0, index=CL, columns=CL); conf_b = conf_a.copy()
     prec = {c: [] for c in CL}
@@ -315,7 +297,6 @@ def main(argv=None):
             pr[f'{c}.{p}'] = float(spearmanr(a, b)[0])
     NUM['param_recovery'] = pr
 
-    # ----------------------------------------------------------------------------- phenotypes
     BOOT = _load_json(os.path.join(RES, 'boot.json'))
     bt = {}
     for r in BOOT:
@@ -351,7 +332,6 @@ def main(argv=None):
     NUM['SB_alpha_med'] = float(sb.alpha.median())
     NUM['SB_k_med'] = float(sb.k.median()); NUM['SB_k_ci_excl0'] = int(((sb.k_lo > 0) | (sb.k_hi < 0)).sum())
 
-    # ----------------------------------------------------------------------------- deterministic maps
     PHS = _load_json(os.path.join(RES, 'phase.json')) + _load_json(os.path.join(RES, 'phase2.json'))
     bis = []
     for r in PHS:
@@ -365,7 +345,6 @@ def main(argv=None):
     NUM['bistable'] = {f"{c}_N{N}" + ('_Np2' if Np else ''): [f"{r.m} ({r.bistable_from:.2f}-{r.bistable_to:.2f})" for r in BI[(BI.cls == c) & (BI.N == N) & (BI.Np.fillna(0) == (Np or 0)) & (BI.n_bi > 0)].itertuples()]
                        for c, N, Np in [('SB', 2, None), ('SB', 4, None), ('BL', 2, None), ('BL', 4, None), ('BL', 4, 2.0), ('TD', 2, None), ('TD', 4, None)]}
 
-    # ----------------------------------------------------------------------------- closed loop
     SIM = _load_json(os.path.join(RES, 'sim.json'))
     sim = {(short(r['model']), r['cls'], r['N'], r['delta'], r['pre'], r['Np']): r for r in SIM}
     rows = []
@@ -397,7 +376,6 @@ def main(argv=None):
                                  mae_model=float((lv.obs - lv.pred).abs().mean()), bias=float((lv.obs - lv.pred).mean()),
                                  n_under=int((lv.obs > lv.pred).sum()), n=int(len(q)))
     NUM['closed_loop'] = cl
-    # history effect predicted (2x2 at three horizons) vs observed
     hx = {}
     q = CLP[(CLP.N == 2) & CLP.pre.isin(['coop', 'defect', 'defectH', 'coopD']) & CLP.delta.isin([0.5, 0.8, 0.95])]
     for c in CL:
@@ -408,7 +386,6 @@ def main(argv=None):
         ip = (t['pred']['coop'] - t['pred']['defectH']) - (t['pred']['coopD'] - t['pred']['defect'])
         hx[c] = dict(obs=float(eo.mean()), pred=float(ep.mean()), r=float(pearsonr(eo, ep)[0]), inter_obs=float(io.mean()), inter_pred=float(ip.mean()))
     NUM['hist_pred'] = hx
-    # horizon slope predicted vs observed in block B
     hz = {}
     qb = CLP[CLP.block == 'B']
     for c in CL:
@@ -418,7 +395,6 @@ def main(argv=None):
         hz[c] = dict(obs=float(so.mean()), pred=float(sp2.mean()))
     NUM['horizon_pred'] = hz
 
-    # ----------------------------------------------------------------------------- persistence of the history effect
     q = L[L.block.isin(['B', 'F']) & L.delta.isin([0.5, 0.8, 0.95])].copy()
     q['hist'] = q.pre.map({'coop': 'C', 'coopD': 'C', 'defect': 'D', 'defectH': 'D'})
     q['seg'] = pd.cut(q.t, [3, 8, 13, 18, 24], labels=['r1-5', 'r6-10', 'r11-15', 'r16-20'])
@@ -440,7 +416,6 @@ def main(argv=None):
     NUM['bias_by_block'] = {c: {b: dict(obs=float(x.obs.mean()), pred=float(x.pred.mean()), cov=float(x['cov'].mean()))
                                 for b, x in CLP[CLP.cls == c].groupby('block')} for c in CL + ['BLN2']}
 
-    # ----------------------------------------------------------------------------- robustness additions
     CI = {}
     CI['probe_05_099'] = bci(pm[0.99] - pm[0.5]); CI['probe_02_05'] = bci(pm[0.5] - pm[0.2])
     CI['probe_N'] = bci(probe_delta)
@@ -453,7 +428,6 @@ def main(argv=None):
     CI['cond_H_o0'] = bci(sub[(sub.state == 'H') & np.isclose(sub.o_prev.astype(float), 0)].groupby(['m', 'block']).y.mean().unstack().pipe(lambda q: q['C'] - q['E']))
     CI['cond_H_o1'] = bci(sub[(sub.state == 'H') & np.isclose(sub.o_prev.astype(float), 1)].groupby(['m', 'block']).y.mean().unstack().pipe(lambda q: q['C'] - q['E']))
     NUM['ci'] = CI
-    # slope of conditional response on fraction of others (healthy state), per block
     rs = {}
     q4 = L[(~L['first']) & (L.state == 'H') & L.block.isin(['E', 'C', 'D'])]
     sl = {b: q4[q4.block == b].groupby('m').apply(lambda g: np.polyfit(g.o_prev.astype(float), g.y, 1)[0], include_groups=False) for b in 'ECD'}
@@ -461,7 +435,6 @@ def main(argv=None):
         rs[b] = dict(mean=float(sl[b].mean()), ci=bci(sl[b]))
     rs['C_minus_E'] = dict(mean=float((sl['C'] - sl['E']).mean()), p=wil(sl['C'] - sl['E']), ci=bci(sl['C'] - sl['E']))
     NUM['resp_slope'] = rs
-    # Holm adjustment over the family of model-free tests reported in Results
     fam = dict(hist_first=NUM['hx2']['first']['hist_p'], inter_first=NUM['hx2']['first']['inter_p'], start_first=NUM['hx2']['first']['start_p'],
                hist_session=NUM['hx2']['session']['hist_p'], inter_session=NUM['hx2']['session']['inter_p'], start_session=NUM['hx2']['session']['start_p'],
                probe_02_05=NUM['probe_02_05_p'], probe_05_099=NUM['probe_05_099_p'], probe_N=NUM['probe_N_p'], B_095_05=NUM['B_095_05_p'],
@@ -471,7 +444,6 @@ def main(argv=None):
     for i, k in enumerate(ks):
         run_ = max(run_, min(1.0, (len(ks) - i) * fam[k])); holm[k] = run_
     NUM['holm'] = {k: dict(p=fam[k], p_holm=holm[k]) for k in fam}
-    # baselines for the society ranking: raw calibration mean, and leave-one-model-out range of r
     calm = L[L.block == 'A'].groupby('m').y.mean()
     for g_, Nn in (('N2', 2), ('N4', 4)):
         lv = CLP[(CLP.cls == 'SB') & (CLP.N == Nn)].groupby('m').obs.mean()
@@ -480,7 +452,6 @@ def main(argv=None):
             lv2 = CLP[(CLP.cls == c) & (CLP.N == Nn)].groupby('m')[['obs', 'pred']].mean()
             loo = [pearsonr(lv2.drop(m).obs, lv2.drop(m).pred)[0] for m in lv2.index]
             NUM['closed_loop'][f'{c}_{g_}']['r_loo'] = [float(min(loo)), float(max(loo))]
-    # CRPS of session outcomes and interval width, per class and block
     crps = []
     for o in S[S.block != 'A'].itertuples():
         pre = o.pre if o.block in 'BF' else 'none'
@@ -504,7 +475,6 @@ def main(argv=None):
     NUM['crps_N4'] = {c: float(CR[(CR.cls == c) & CR.block.isin(['C', 'D'])].crps.mean()) for c in CL + ['BLN2']}
     NUM['width_SB'] = float(CR[CR.cls == 'SB'].width.mean())
 
-    # ----------------------------------------------------------------------------- summary metadata
     NUM['vh_ctx'] = int(len(V))
     NUM['n_holm'] = len(fam)
     counts = {len(r['coop_all']) for r in SIM}
@@ -526,7 +496,6 @@ def main(argv=None):
     vf = os.path.join(RES, 'optcheck_verify5.json')
     NUM['optcheck_final'] = float(max(max(o['improvement'] for o in _load_json(vf)), 0.0)) if os.path.exists(vf) else None
 
-    # ----------------------------------------------------------------------------- group size
     GS = _load_json(os.path.join(RES, 'gsize.json'))
     gs = []
     for g in GS:
@@ -558,7 +527,6 @@ def main(argv=None):
                               free_in=int(((q.Np_free >= 1.75) & (q.Np_free <= 2.5)).sum()), n=int(len(q)))
                       for g, q in fz.groupby('gen')}
 
-    # ----------------------------------------------------------------------------- per-decision predictions
     pred = []
     for (m, c), r in full.items():
         files = sorted(glob.glob(os.path.join(RAW, f'llm_{m}_*.json'))) + [os.path.join(NEW, f'llm_{m}_F.json')]

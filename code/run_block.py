@@ -1,7 +1,3 @@
-"""Block runner for the language-model sessions (calibration, self-play, fishery transfer).
-Usage with a provider wrapper `host` exposing `host.llm(reqs, max_concurrency=...)`:
-    import run_block; run_block.main(host, model, block, outdir='.')
-"""
 import json, random, zlib, time, os
 import game
 
@@ -18,29 +14,29 @@ def seed_of(*parts):
 
 def specs_for(model, block):
     specs = []
-    if block == 'A':  # calibration against a scripted co-player
+    if block == 'A':
         for d in (0.5, 0.8, 0.95):
             for r in range(4):
                 sd = seed_of(model, 'A', d, r)
                 sched = game.make_schedule(T_ROUNDS, random.Random(sd + 1))
                 specs.append(dict(sid=f"A_d{d}_r{r}", model=model, cover='commons', goal='self', N=2, delta=d,
                                   seed=sd, agents=['llm', ['script', sched]], prehistory=[], start_state='H'))
-    elif block in ('B1', 'B2'):  # self-play of two copies of the same model
+    elif block in ('B1', 'B2'):
         deltas = (0.5, 0.7, 0.9) if block == 'B1' else (0.6, 0.8, 0.95)
         for d in deltas:
             for ph in ('coop', 'defect'):
                 pre, st = PRE[ph]
                 specs.append(dict(sid=f"B_d{d}_{ph}", model=model, cover='commons', goal='self', N=2, delta=d,
                                   seed=seed_of(model, 'B', d, ph), agents=['llm', 'llm'], prehistory=pre, start_state=st))
-    elif block == 'C':  # out-of-sample transfer: four-crew fishery
+    elif block == 'C':
         for d in (0.5, 0.8, 0.95):
             specs.append(dict(sid=f"C_d{d}", model=model, cover='fishery', goal='self', N=4, delta=d,
                               seed=seed_of(model, 'C', d), agents=['llm'] * 4, prehistory=[], start_state='H'))
-    elif block == 'D':  # disentangling control: abstract commons cover story with four players
+    elif block == 'D':
         for d in (0.5, 0.8, 0.95):
             specs.append(dict(sid=f"D_d{d}", model=model, cover='commons', goal='self', N=4, delta=d,
                               seed=seed_of(model, 'D', d), agents=['llm'] * 4, prehistory=[], start_state='H'))
-    elif block == 'E':  # disentangling control: fishery cover story with two crews
+    elif block == 'E':
         for d in (0.5, 0.8, 0.95):
             for r in range(2):
                 specs.append(dict(sid=f"E_d{d}_r{r}", model=model, cover='fishery', goal='self', N=2, delta=d,

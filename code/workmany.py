@@ -1,6 +1,3 @@
-"""Run multiple run3.py stages sequentially in one worker process.
-Usage: python workmany.py DATA_DIR OUT_DIR STAGE1 [STAGE2 ...]
-"""
 import sys
 import run3
 

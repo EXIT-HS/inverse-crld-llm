@@ -1,7 +1,3 @@
-"""Optimisation verification: refit every calibration model from fresh random starts with an
-independent seed (OC_TAG) and store the full result.
-Usage: python optcheck.py RAW_DIR RES_DIR WORKER NWORKERS | python optcheck.py RAW_DIR RES_DIR merge
-"""
 import sys, os, json, glob
 import inv3 as ic
 import run3

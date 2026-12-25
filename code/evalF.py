@@ -1,6 +1,3 @@
-"""Prequential transfer evaluation of calibration fits on block F.
-Usage: python evalF.py OUT_DIR NEW_DIR
-"""
 import json, os, sys
 import inv3
 

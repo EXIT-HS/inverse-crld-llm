@@ -1,7 +1,3 @@
-"""Numba implementation of the agent recursions in inv3 (identical equations), used for fitting.
-inv3.Agent remains the reference implementation; tests in check_fast() compare the two.
-Falls back to pure Python execution when numba is not installed.
-"""
 import math
 import numpy as np
 try:
@@ -33,7 +29,6 @@ def pack(eps):
              ld=np.array(ld, np.float64))
     obs_idx = np.nonzero(P['obs'])[0]
     P['cat_obs'] = P['cat'][obs_idx]
-    # episode id of each observed decision
     epid = np.zeros(len(P['s']), np.int64)
     for i, (st0, L) in enumerate(zip(ep_start, ep_len)):
         epid[st0:st0 + L] = i
@@ -87,7 +82,6 @@ def _plan(pi, Np, x0, x1, g, out):
 
 @njit(cache=True)
 def eta_flat(cid, p, Np_mode, Np_val, s, a, noc, o, r, s1, obs, ep_start, ep_len, N, ld):
-    """Np_mode: 0 = true N, 1 = fixed value Np_val for every episode."""
     nobs = 0
     for i in range(len(obs)):
         nobs += obs[i]

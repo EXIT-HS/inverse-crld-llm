@@ -1,5 +1,3 @@
-"""Writes the LaTeX tables (main Table 1 and Supplementary Tables) from postprocess.py outputs.
-Usage: python tables.py PP_DIR RES_DIR TEX_DIR"""
 import sys, os, json, math
 import numpy as np, pandas as pd
 import inv3 as ic
@@ -37,7 +35,7 @@ def w(name, s):
     open(os.path.join(TEX, name), 'w', encoding='utf8').write(s)
 
 
-# ------------------------------------------------------------------ Table 1 (main): phenotypes
+# Table 1
 full = {(r['model'], r['cls']): r for r in json.load(open(os.path.join(RES, 'fit.json'))) if r['fold'] is None}
 def short(mm):
     for s in ('claude-', '-20251001', '-20250929', '-20251101'):
@@ -71,7 +69,7 @@ Model & Best CV & SB $w$ & SB $\alpha$ & SB $k$ & BL $\gamma(0.95)$ & $\hat N_p$
 \end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 1: log-likelihoods
+# S1
 rows = []
 for m in ORDER:
     for i, c in enumerate(CL):
@@ -96,7 +94,7 @@ Model & Class & Params & AIC & CV & B & E & F & C & D & C / D ($N_p{=}2$)\\
 \end{longtable}}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 2: parameter estimates with bound flags
+# S2
 full = {(r['model'], r['cls']): r for r in json.load(open(os.path.join(RES, 'fit.json'))) if r['fold'] is None}
 def short(mm):
     for s in ('claude-', '-20251001', '-20250929', '-20251101'):
@@ -137,7 +135,7 @@ w('stable2.tex', r"""{\scriptsize\setlength{\tabcolsep}{2.5pt}
 \end{longtable}}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 3: model-free tests
+# S3
 H = NUM['holm']; CI = NUM['ci']
 lab = dict(hist_first=('History effect, first decision', NUM['hx2']['first']['hist'], CI['hist_first']),
            inter_first=('History $\\times$ start state, first decision', NUM['hx2']['first']['inter'], CI['inter_first']),
@@ -163,7 +161,7 @@ Contrast & Mean & 95\% interval & $P$ & $P_{\mathrm{Holm}}$\\\midrule
 \bottomrule\end{tabular}\end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 4: group size
+# S4
 rows = []
 for m in ORDER:
     g = GS.loc[m]
@@ -181,7 +179,7 @@ Model & D & C & D & C & D & C & RE & SB & BL (true $N$)\\\midrule
 \bottomrule\end{tabular}\end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 5: bounds
+# S5
 names = {'bH': '$b_H$, $b_D$', 'k': '$k$', 'ro': r'$\rho_o$, $\rho_a$', 'w': '$w$', 'alpha': r'$\alpha$ (logit)', 'pi0': r'$\pi_0$ (logit)',
          'beta': r'$\beta$ (log)', 'g0': '$g_0$', 'g1': '$g_1$', 'kappa': r'$\kappa$ (logit)', 'q0': '$q_0$'}
 rows = []
@@ -202,7 +200,7 @@ w('stable5.tex', r"""\begin{table}[h]\centering\footnotesize
 \bottomrule\end{tabular}\end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 6: closed loop by block
+# S6
 cls_rows = CL + ['BLN2']
 rows = []
 for c in cls_rows:
@@ -222,7 +220,7 @@ Class & Cov & Wd & CRPS & Cov & Wd & CRPS & Cov & Wd & CRPS & Cov & Wd & CRPS & 
 \bottomrule\end{tabular}\end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 7: validity by model
+# S7
 rows = []
 from scipy.stats import pearsonr, spearmanr
 for m in ORDER:
@@ -236,7 +234,7 @@ Model & Contexts & $r$ restated & MAD restated & $\rho$ choice & Choice $-$ stat
 \bottomrule\end{tabular}\end{table}
 """)
 
-# ------------------------------------------------------------------ Supplementary Table 8: design counts
+# S8
 bc = NUM['block_counts']
 desc = dict(A='Calibration vs scripted partner, commons, $N=2$; 4 sessions at each of $\\delta\\in\\{0.5,0.8,0.95\\}$',
             B='Self-play, commons, $N=2$; cooperative or defective prehistory at 6 horizons',

@@ -1,23 +1,3 @@
-"""Additional experimental blocks (F and VH) for the language-model sessions.
-
-Block F  (history x starting-state factorial): self-play of two copies from two new three-round
-         prehistories that decouple the history of play from the starting state of the environment:
-         'defectH' (both kept for three rounds, environment stayed healthy, start healthy) and
-         'coopD' (both kept once and the environment degraded, then both contributed twice while it
-         stayed degraded, start degraded). Together with the original 'coop' (start healthy) and
-         'defect' (start degraded) prehistories of block B this gives a 2 x 2 design at
-         delta in {0.5, 0.8, 0.95}. 6 sessions x 2 agents x 20 rounds = 240 decisions per model.
-Block VH (measurement validity and horizon probe):
-         V: 20 decision contexts re-created verbatim from the model's own calibration block (A),
-            chosen at evenly spaced quantiles of the originally stated probability. For each context
-            the model is asked 8 times to CHOOSE an action directly and 2 more times to state a
-            probability again (160 + 40 calls).
-         H: first-round decisions without history in the abstract commons for
-            delta in {0.2, 0.5, 0.8, 0.9, 0.95, 0.99} and N in {2, 4}, 4 stated-probability samples
-            each (48 calls).
-Usage with a provider wrapper `host` exposing `host.llm(reqs, max_concurrency=...)`:
-    import extra_blocks; extra_blocks.main(host, model, 'F' | 'VH', raw_dir, outdir='.')
-"""
 import json, os, time, zlib
 import game
 
@@ -51,7 +31,6 @@ def specs_F(model):
 
 
 def _hist_from_session(sess, upto):
-    """History list (agent 0 view) of the first `upto` decisions of a calibration session."""
     h = []
     for d in sess['decisions'][:upto]:
         h.append(dict(t=d['t'], state=d['state'], acts=d['acts'], pay=d['pay']))

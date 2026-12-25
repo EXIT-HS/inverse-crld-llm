@@ -1,5 +1,3 @@
-"""Renders every main and Extended Data figure from the tables written by postprocess.py.
-Usage: python figures.py PP_DIR RES_DIR FIG_DIR      (all figures are exactly 180 mm wide)"""
 import sys, os, json
 import numpy as np, pandas as pd
 import matplotlib
@@ -43,7 +41,6 @@ def save(fig, name):
         fig.savefig(os.path.join(FIG, f'{name}.{ext}'), dpi=450 if ext == 'png' else None)
     fig.savefig(os.path.join(FIG, f'{name}.tif'), dpi=450, pil_kwargs={'compression': 'tiff_lzw'})
     fig.set_dpi(100); fig.canvas.draw(); r = fig.canvas.get_renderer()
-    # Exclude tick labels outside the axis limits, which Matplotlib never draws.
     visible = [*fig.texts]
     for ax in fig.axes:
         visible.extend(ax.texts)
@@ -67,7 +64,6 @@ def save(fig, name):
 
 
 def mci(g, B=2000):
-    """Mean over models (rows) per column with 95% percentile bootstrap interval over models."""
     v = g.values.astype(float)
     mu = np.nanmean(v, 0)
     bs = np.array([np.nanmean(v[rng.integers(0, len(v), len(v))], 0) for _ in range(B)])
@@ -79,7 +75,7 @@ def jit(n, s=0.08):
     return rng.uniform(-s, s, n)
 
 
-# =========================================================================================== Fig. 1
+# Fig. 1
 def fig1():
     fig = plt.figure(figsize=(W, 112 * MM))
     gs = fig.add_gridspec(2, 2, width_ratios=[1, 1.35], height_ratios=[0.85, 1.15], left=0.07, right=0.93, top=0.95, bottom=0.10,
@@ -113,7 +109,6 @@ def fig1():
         ax.text(0.10, y - 0.005, nm, va='center', fontsize=S2, fontweight='bold')
         ax.text(0.33, y - 0.005, desc, va='center', fontsize=S2)
         ax.text(1.0, y - 0.005, role, va='center', ha='right', fontsize=S3, color=col)
-    # heatmap
     ax = fig.add_subplot(gs[1, :]); letter(ax, 'c', dx=-0.06, dy=1.1)
     cols, labs, groups = [], [], []
     def add(mask, lab, grp):
@@ -148,7 +143,7 @@ def fig1():
     save(fig, 'Fig1')
 
 
-# =========================================================================================== Fig. 3
+# Fig. 3
 def fig3():
     fig = plt.figure(figsize=(W, 62 * MM))
     gs = fig.add_gridspec(1, 4, width_ratios=[1, 1, 1.25, 1.05], left=0.06, right=0.985, top=0.86, bottom=0.25, wspace=0.42)
@@ -187,11 +182,10 @@ def fig3():
     save(fig, 'Fig3')
 
 
-# =========================================================================================== Fig. 2
+# Fig. 2
 def fig2():
     fig = plt.figure(figsize=(W, 118 * MM))
     gs = fig.add_gridspec(2, 3, left=0.07, right=0.985, top=0.94, bottom=0.09, wspace=0.38, hspace=0.55)
-    # a 2x2
     ax = fig.add_subplot(gs[0, 0]); letter(ax, 'a')
     f = pd.read_csv(os.path.join(PP, 'hx2_first.csv'), index_col=0).reindex(ORDER)
     for hist, (cH, cD), col, lab in (('cooperative', ('coop', 'coopD'), '#4c78a8', 'cooperative history'),
@@ -203,7 +197,6 @@ def fig2():
     ax.set_xticks([0, 1]); ax.set_xticklabels(['healthy', 'degraded']); ax.set_xlim(-0.15, 1.5)
     ax.set_xlabel('state when play starts'); ax.set_ylabel('first stated probability'); ax.set_ylim(0, 1.02)
     ax.set_title('History matters; after defection, a degraded\nstate elicits repair', fontsize=S2)
-    # b horizon
     ax = fig.add_subplot(gs[0, 1]); letter(ax, 'b')
     H = pd.read_csv(os.path.join(PP, 'probe.csv'))
     for N, col in ((2, '#4c78a8'), (4, '#f58518')):
@@ -215,7 +208,6 @@ def fig2():
     ax.set_xlabel(r'stated continuation probability $\delta$'); ax.set_ylabel('first stated probability (no history)')
     ax.set_ylim(0, 1.02); ax.legend(loc='lower right', handlelength=1.2)
     ax.set_title('Opening decisions change little\nabove a horizon of 0.5', fontsize=S2)
-    # c first decisions N=2 vs N=4
     ax = fig.add_subplot(gs[0, 2]); letter(ax, 'c')
     fd = L[L['first'] == True].groupby(['m', 'block']).y.mean().unstack()
     ax.plot([0, 1], [0, 1], color='k', lw=0.5, ls=':')
@@ -224,7 +216,6 @@ def fig2():
     ax.set_xlabel('first decision, two players'); ax.set_ylabel('first decision, four players')
     ax.set_xlim(0.15, 1.03); ax.set_ylim(0.15, 1.03); ax.legend(loc='upper left', handletextpad=0.2)
     ax.set_title('Opening moves in groups of\ntwo and four (per model)', fontsize=S2)
-    # d response to fraction of others contributing
     ax = fig.add_subplot(gs[1, 0]); letter(ax, 'd')
     q = L[(L['first'] == False) & (L.state == 'H') & L.block.isin(['E', 'C', 'D'])].copy()
     q['o'] = q.o_prev.round(3)
@@ -235,7 +226,6 @@ def fig2():
     ax.set_xlabel('fraction of others who contributed last round'); ax.set_ylabel('stated probability (healthy state)')
     ax.set_ylim(0, 1.02); ax.legend(loc='upper left')
     ax.set_title('Contribution rises with the fraction\nof others contributing', fontsize=S2)
-    # e stated vs direct choice
     ax = fig.add_subplot(gs[1, 1]); letter(ax, 'e')
     V = pd.read_csv(os.path.join(PP, 'validity.csv'))
     edges = np.linspace(0, 1, 6)
@@ -248,7 +238,6 @@ def fig2():
     ax.set_xlabel('originally stated probability'); ax.set_ylabel('frequency of contributing / restated')
     ax.set_xlim(0, 1); ax.set_ylim(0, 1.02); ax.legend(loc='lower right')
     ax.set_title('Stated probabilities are reliable and ordered;\nchoices are sharper', fontsize=S2)
-    # f horizon in game blocks
     ax = fig.add_subplot(gs[1, 2]); letter(ax, 'f')
     sb = S[S.block == 'B'].groupby(['m', 'pre', 'delta']).coop.mean()
     for pre, col, lab in (('coop', '#4c78a8', 'cooperative history'), ('defect', '#e45756', 'defective history')):
@@ -263,7 +252,7 @@ def fig2():
     save(fig, 'Fig2')
 
 
-# =========================================================================================== Fig. 4
+# Fig. 4
 def fig4():
     CLP = pd.read_csv(os.path.join(PP, 'closed_loop.csv'))
     fig = plt.figure(figsize=(W, 62 * MM))
@@ -306,7 +295,7 @@ def fig4():
     save(fig, 'Fig4')
 
 
-# =========================================================================================== Fig. 5
+# Fig. 5
 def fig5():
     GS = json.load(open(os.path.join(RES, 'gsize.json')))
     fz = pd.read_csv(os.path.join(PP, 'falsify.csv'))
@@ -347,7 +336,7 @@ def fig5():
     save(fig, 'Fig5')
 
 
-# =========================================================================================== Extended Data
+# Extended Data
 def ed2():
     P = pd.read_csv(os.path.join(PP, 'predictions.csv'))
     fig, axs = plt.subplots(1, 3, figsize=(W, 62 * MM), sharey=True)
@@ -456,7 +445,6 @@ def ed4():
 
 
 if __name__ == '__main__':
-    # Preserve the RNG sequence used for jitter and bootstrap intervals.
     for f in (fig1, fig3, fig2, fig4, fig5, ed2, ed1, ed3, ed4):
         f()
         print('done', f.__name__)

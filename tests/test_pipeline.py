@@ -1,4 +1,3 @@
-"""Regression checks for merges, cache isolation and optimisation metadata."""
 import json
 from pathlib import Path
 import sys
@@ -71,7 +70,6 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(run3.load_stage(self.root, "optcheck_test"), [row])
 
     def test_sb_weight_reporting_threshold(self):
-        # Use the unrounded update rate. Only values below 0.005 are excluded.
         self.assertFalse(postprocess.sb_weight_reportable(0.00091112658))
         self.assertFalse(postprocess.sb_weight_reportable(0.004999))
         self.assertTrue(postprocess.sb_weight_reportable(0.005))

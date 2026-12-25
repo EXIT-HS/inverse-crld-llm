@@ -1,10 +1,3 @@
-"""Assemble the final calibration fits from all optimisation passes and prepare the final results
-directory, reusing downstream results of every (model, class) whose estimate did not change.
-Usage: python finalize_fits.py RAW_DIR FINAL_DIR FIRST_DIR FOLD_DIR CANDIDATE_JSONS...
-  FIRST_DIR : first-pass fits and task lists, optionally with downstream results
-  FOLD_DIR  : directory whose fit.json holds the polished cross-validation folds
-  CANDIDATE_JSONS : files with lists of full-fit records {model, cls, u, nll} from further passes
-"""
 import sys, os, json, shutil
 import numpy as np
 import inv3 as ic
@@ -66,11 +59,9 @@ def main(argv=None):
             {(r['model'], r['cls'], r['fold']) for r in folds} != expected_folds):
         raise ValueError('Incomplete or duplicate cross-validation fits')
     run3.write_json(os.path.join(FIN, 'fit.json'), recs + folds)
-    # changed pairs relative to the first pass
     changed = {k for k in best if best[k]['u'] != first[k]['u']}
     with open(os.path.join(FIN, 'changed.json'), 'w') as fh:
         json.dump(sorted('|'.join(k) for k in changed), fh, indent=0)
-    # reuse unchanged downstream results
     for stage in ('boot', 'sim', 'recov', 'falsify', 'gsize', 'phase', 'phase2'):
         shutil.copy(os.path.join(FIRST, f'tasks_{stage}.json'), FIN)
         os.makedirs(os.path.join(FIN, stage), exist_ok=True)
