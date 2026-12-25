@@ -191,5 +191,7 @@ def check_fast(eps):
             for Np in (None, 2.0, 3.3):
                 a = negll_packed(cls, u, P, Np)
                 b = ic.negll_slow(cls, u, eps, Np)
+                if not math.isfinite(a) or not math.isfinite(b):
+                    raise ValueError(f'Non-finite likelihood for {cls} with Np={Np}')
                 worst = max(worst, abs(a - b) / max(1.0, abs(b)))
     return worst

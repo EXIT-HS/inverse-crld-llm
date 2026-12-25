@@ -279,6 +279,8 @@ def fit(cls, eps, nstart=12, seed=0, init=None, fixed=None):
             for i, val in fixed.items():
                 u[i] = val
         return u
+    if nstart < 0 or (nstart == 0 and init is None):
+        raise ValueError('Expected a random start or an initial estimate')
     starts = []
     if init is not None:
         starts.append(np.array(init, float)[free])
@@ -292,20 +294,28 @@ def fit(cls, eps, nstart=12, seed=0, init=None, fixed=None):
     best = None
     import inv3fast
     P = inv3fast.pack(eps)
+    discarded = 0
     for x0 in starts:
         try:
             r = minimize(lambda v: negll(cls, full_u(v), P), x0, method='L-BFGS-B',
                          bounds=[bnds[i] for i in free], options=dict(maxiter=500))
-        except Exception:
+        except (ArithmeticError, np.linalg.LinAlgError):
+            discarded += 1
+            continue
+        if not np.isfinite(r.fun) or not np.all(np.isfinite(r.x)):
+            discarded += 1
             continue
         if best is None or r.fun < best.fun:
             best = r
+    if best is None:
+        raise RuntimeError(f'No finite {cls} fit in {len(starts)} starts')
+    runs = [dict(seed=int(seed), random=nstart, initial=int(init is not None), discarded=discarded)]
     u = full_u(best.x)
     th, sig, lam, tau = split_u(cls, u)
     at_bound = [PNAMES[cls][i] if i < NPAR[cls] else OBS_NAMES[i - NPAR[cls]]
                 for i in free if abs(u[i] - bnds[i][0]) < 1e-3 or abs(u[i] - bnds[i][1]) < 1e-3]
     return dict(cls=cls, u=u.tolist(), theta={k_: float(v) for k_, v in th.items()}, sigma=sig, lapse=lam, tau=tau,
-                nll=float(best.fun), n=n_obs(eps), k=len(free), at_bound=at_bound)
+                nll=float(best.fun), n=n_obs(eps), k=len(free), at_bound=at_bound, runs=runs)
 
 
 def evaluate(cls, u, eps, Np=None):

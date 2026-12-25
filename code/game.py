@@ -92,16 +92,14 @@ def render_prompt(cover, goal, N, delta, t, state, history, me):
     return "\n".join(lines)
 
 
-NUM = re.compile(r"(\d{1,3}(?:\.\d+)?)")
+NUM = re.compile(r"[0-9]{1,3}(?:\.0+)?")
 
 
 def parse_prob(text):
-    if not text:
-        return None
-    m = NUM.search(text)
+    m = NUM.fullmatch(str(text).strip())
     if not m:
         return None
-    v = float(m.group(1))
+    v = float(m.group())
     if v < 0 or v > 100:
         return None
     return v / 100.0
@@ -155,7 +153,7 @@ def run_sessions(specs, llm_batch, T, log=print, max_retry=3):
                 break
             raise
         probs = {}
-        for (si, i, p), (txt, usage, err) in zip(idx, outs):
+        for (si, i, p), (txt, usage, err) in zip(idx, outs, strict=True):
             S = sess[si]
             if usage:
                 S['tokens'] += sum(usage.get(k_, 0) or 0 for k_ in ('input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
@@ -233,6 +231,8 @@ def make_llm_batch(host, max_tokens=80, temperature=1.0, concurrency=12):
                     time.sleep(10 * (attempt + 1))
             if rr is None:
                 raise RuntimeError('host.llm failed repeatedly')
+            if len(rr) != len(rq):
+                raise ValueError('Provider response count differs from request count')
             for r in rr:
                 if 'error' in r:
                     res.append((None, None, r['error']))

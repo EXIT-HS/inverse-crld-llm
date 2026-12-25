@@ -118,7 +118,11 @@ def run_VH(host, model, raw_dir, n_choice=8, n_restate=2):
                 meta.append(('H', len(hprobe) - 1, r))
     res = []
     for j in range(0, len(reqs), 128):
-        res += _call(host, reqs[j:j + 128])
+        chunk = reqs[j:j + 128]
+        replies = _call(host, chunk)
+        if len(replies) != len(chunk):
+            raise ValueError('Provider response count differs from request count')
+        res += replies
         print(f"VH calls {min(j + 128, len(reqs))}/{len(reqs)}", flush=True)
     rec = dict(V=[dict(c, choices=[], restated=[]) for c in ctx], H=[dict(h, stated=[]) for h in hprobe])
     fails, tokens = 0, 0
@@ -130,15 +134,20 @@ def run_VH(host, model, raw_dir, n_choice=8, n_restate=2):
             u = out.get('usage') or {}
             tokens += sum(u.get(k, 0) or 0 for k in ('input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
             inp = (out.get('tool_use') or {}).get('input') or {}
-            val = inp.get('choice') if kind == 'V_choice' else inp.get('probability')
+            if kind == 'V_choice':
+                val = inp.get('choice')
+                if val not in ('CONTRIBUTE', 'KEEP'):
+                    val = None
+            else:
+                val = game.parse_prob(inp.get('probability'))
             if val is None:
                 fails += 1
         if kind == 'V_choice':
             rec['V'][i]['choices'].append(val)
         elif kind == 'V_state':
-            rec['V'][i]['restated'].append(None if val is None else val / 100.0)
+            rec['V'][i]['restated'].append(val)
         else:
-            rec['H'][i]['stated'].append(None if val is None else val / 100.0)
+            rec['H'][i]['stated'].append(val)
     for v in rec['V']:
         del v['prompt']
     return rec, fails, tokens

@@ -12,12 +12,17 @@ authors:
   - family-names: Han
     given-names: Feng
     affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+  - family-names: Zheng
+    given-names: Hao
+    affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+    email: "2025333541037@mails.zstu.edu.cn"
   - family-names: Jiang
     given-names: Yi
     affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
   - family-names: Tu
     given-names: Chengyi
     affiliation: "School of Economics and Management, Zhejiang Sci-Tech University, Hangzhou, China"
+    email: "chengyitu1986@gmail.com"
     orcid: "https://orcid.org/0000-0001-5408-9336"
 repository-code: "https://github.com/EXIT-HS/inverse-crld-llm"
 url: "https://github.com/EXIT-HS/inverse-crld-llm"

@@ -1,4 +1,4 @@
-"""Post-processing: computes every number reported in the manuscript from the raw records and the
+"""Post-processing: computes study summaries from the raw records and the
 results of run3.py, and writes OUT/numbers.json and tidy tables (CSV).
 Usage: python postprocess.py RAW_DIR NEW_DIR RES_DIR OUT_DIR
 RAW_DIR: llm_*_{A,B1,B2,C,D,E}.json   NEW_DIR: llm_*_{F,VH}.json   RES_DIR: outputs of run3.py (+ evalF.json)
@@ -10,6 +10,11 @@ import inv3 as ic
 
 CL = ic.CLASSES
 ORDER = ['haiku-4-5', 'sonnet-4-5', 'opus-4-5', 'sonnet-4-6', 'opus-4-6', 'opus-4-7', 'opus-4-8', 'sonnet-5', 'opus-5', 'haiku-5-5']
+
+
+def sb_weight_reportable(alpha):
+    """Use the Table 1 identification threshold for SB weights only."""
+    return alpha >= 0.005
 
 
 def short(m):
@@ -79,6 +84,13 @@ def bci(x, B=10000, seed=3):
 def _load_json(path):
     with open(path) as fh:
         return json.load(fh)
+
+
+def random_starts(record):
+    runs = record.get('runs')
+    if not runs or None in runs:
+        return None  # Historical fits did not record the sequence of runs.
+    return sum(run['random'] for run in runs)
 
 
 def main(argv=None):
@@ -178,8 +190,9 @@ def main(argv=None):
     pm = H.groupby(['m', 'delta']).y.mean().unstack()
     NUM['probe_02_05'] = float((pm[0.5] - pm[0.2]).mean()); NUM['probe_02_05_p'] = wil(pm[0.5] - pm[0.2])
     NUM['probe_05_099'] = float((pm[0.99] - pm[0.5]).mean()); NUM['probe_05_099_p'] = wil(pm[0.99] - pm[0.5])
-    NUM['probe_N'] = float((hm.xs(4, level='N').mean(1) - hm.xs(2, level='N').mean(1)).mean())
-    NUM['probe_N_p'] = wil(hm.xs(4, level='N').mean(1) - hm.xs(2, level='N').mean(1))
+    probe_delta = hm.xs(4, level='N').mean(axis=1) - hm.xs(2, level='N').mean(axis=1)
+    NUM['probe_N'] = float(probe_delta.mean())
+    NUM['probe_N_p'] = wil(probe_delta)
     sp_ = S[S.block == 'B'].groupby(['m', 'delta']).coop.mean().unstack()
     NUM['B_by_delta'] = {str(k): float(v) for k, v in sp_.mean().items()}
     NUM['B_095_05'] = float((sp_[0.95] - sp_[0.5]).mean()); NUM['B_095_05_p'] = wil(sp_[0.95] - sp_[0.5])
@@ -193,7 +206,12 @@ def main(argv=None):
     for st in ('H', 'D'):
         for o in (0.0, 1.0):
             q = sub[(sub.state == st) & np.isclose(sub.o_prev.astype(float), o)].groupby(['m', 'block']).y.mean().unstack()
-            cond[f'{st}_o{int(o)}'] = dict(E=float(q['E'].mean()), C=float(q['C'].mean()), diff=mdiff(q['C'], q['E']))
+            # The manuscript compares the same models in both conditions.
+            # Figure 2d displays each condition using all available models.
+            paired = q.dropna(subset=['C', 'E'])
+            cond[f'{st}_o{int(o)}'] = dict(E=float(paired['E'].mean()), C=float(paired['C'].mean()),
+                                            diff=mdiff(paired['C'], paired['E']),
+                                            available_means={b: float(q[b].mean()) for b in ('E', 'C')})
     NUM['cond_N'] = cond
     cs = S[S.block.isin(['C', 'D', 'E'])].groupby(['m', 'block']).coop.mean().unstack()
     NUM['block_coop'] = {b: float(cs[b].mean()) for b in 'CDE'}
@@ -202,19 +220,23 @@ def main(argv=None):
 
     # ----------------------------------------------------------------------------- measurement validity
     V = []
+    n_restated = 0
     for fn in sorted(glob.glob(os.path.join(NEW, 'llm_*_VH.json'))):
         D = _load_json(fn)
         for v in D['V']:
             ch = [c for c in v['choices'] if c]
             rs = [x for x in v['restated'] if x is not None]
+            n_restated += len(rs)
             V.append(dict(m=short(D['model']), y=v['y_orig'], freq=np.mean([c == 'CONTRIBUTE' for c in ch]), nch=len(ch),
                           rest=np.mean(rs) if rs else np.nan, state=v['state'], delta=v['delta']))
     V = pd.DataFrame(V)
     V.to_csv(os.path.join(OUT, 'validity.csv'), index=False)
-    NUM['vh_n_calls'] = int(V.nch.sum() + 2 * len(V) + len(H))
-    NUM['validity'] = dict(r_choice=float(pearsonr(V.y, V.freq)[0]), r_restate=float(pearsonr(V.y, V.rest.fillna(V.y))[0]),
+    NUM['vh_n_calls'] = int(V.nch.sum() + n_restated + len(H))
+    valid = V.dropna(subset=['rest'])
+    choices = V.dropna(subset=['freq'])
+    NUM['validity'] = dict(r_choice=float(pearsonr(choices.y, choices.freq)[0]), r_restate=float(pearsonr(valid.y, valid.rest)[0]),
                            mae_restate=float((V.y - V.rest).abs().mean()), bias_choice=float((V.freq - V.y).mean()),
-                           bins=V.assign(b=pd.cut(V.y, [-.01, .2, .4, .6, .8, 1.0])).groupby('b', observed=True)[['y', 'freq']].mean().round(3).values.tolist(),
+                           bins=V.assign(b=np.digitize(V.y, np.linspace(0, 1, 6)[1:-1])).groupby(['m', 'b'])[['y', 'freq']].mean().groupby('b').mean().round(3).values.tolist(),
                            rho_choice_model=[float(spearmanr(g.y, g.freq)[0]) for _, g in V.groupby('m')],
                            bias_p=wil(V.groupby('m').apply(lambda g: (g.freq - g.y).mean(), include_groups=False)))
     lo, hi = V[V.y <= 0.2], V[V.y >= 0.6]
@@ -320,8 +342,13 @@ def main(argv=None):
     NUM['gamma_BL_med'] = dict(d05=float(bl['g0.5'].median()), d095=float(bl['g0.95'].median()),
                                n_ge_09=int(((bl['g0.5'] >= 0.9) & (bl['g0.95'] >= 0.9)).sum()))
     sb = PH[PH.cls == 'SB']
-    NUM['SB_w_pos'] = int((sb.w > 0).sum()); NUM['SB_w_ci_pos'] = int((sb.w_lo > 0).sum())
-    NUM['SB_w_med'] = float(sb.w.median()); NUM['SB_alpha_med'] = float(sb.alpha.median())
+    weights = sb.loc[sb_weight_reportable(sb['alpha'])]
+    NUM['SB_w_n'] = len(weights)
+    NUM['SB_w_pos'] = int((weights.w > 0).sum())
+    NUM['SB_w_ci_pos'] = int((weights.w_lo > 0).sum())
+    NUM['SB_w_med'] = float(weights.w.median())
+    NUM['SB_alpha_n'] = len(sb)
+    NUM['SB_alpha_med'] = float(sb.alpha.median())
     NUM['SB_k_med'] = float(sb.k.median()); NUM['SB_k_ci_excl0'] = int(((sb.k_lo > 0) | (sb.k_hi < 0)).sum())
 
     # ----------------------------------------------------------------------------- deterministic maps
@@ -348,9 +375,7 @@ def main(argv=None):
             cc, Np = ('BL', 2.0) if c == 'BLN2' else (c, None)
             if c == 'BLN2' and o.N == 2:
                 continue
-            r = sim.get((o.m, cc, o.N, o.delta, pre, Np))
-            if r is None:
-                continue
+            r = sim[o.m, cc, o.N, o.delta, pre, Np]
             ca, ha = np.array(r['coop_all']), np.array(r['healthy_all'])
             rows.append(dict(m=o.m, block=o.block, sid=o.sid, N=o.N, delta=o.delta, pre=pre, cls=c, obs=o.coop, pred=float(ca.mean()),
                              lo=float(np.quantile(ca, 0.05)), hi=float(np.quantile(ca, 0.95)), hobs=o.healthy, hpred=float(ha.mean()),
@@ -418,7 +443,7 @@ def main(argv=None):
     # ----------------------------------------------------------------------------- robustness additions
     CI = {}
     CI['probe_05_099'] = bci(pm[0.99] - pm[0.5]); CI['probe_02_05'] = bci(pm[0.5] - pm[0.2])
-    CI['probe_N'] = bci(hm.xs(4, level='N').mean(1) - hm.xs(2, level='N').mean(1))
+    CI['probe_N'] = bci(probe_delta)
     CI['first_N_commons'] = bci(f1['D'] - f1['A']); CI['first_N_fishery'] = bci(f1['C'] - f1['E'])
     CI['B_095_05'] = bci(sp_[0.95] - sp_[0.5])
     for nm, tab in (('first', first), ('session', cell)):
@@ -461,9 +486,9 @@ def main(argv=None):
         pre = o.pre if o.block in 'BF' else 'none'
         for c in CL + ['BLN2']:
             cc, Np = ('BL', 2.0) if c == 'BLN2' else (c, None)
-            r = sim.get((o.m, cc, o.N, o.delta, pre, Np))
-            if r is None or (c == 'BLN2' and o.N == 2):
+            if c == 'BLN2' and o.N == 2:
                 continue
+            r = sim[o.m, cc, o.N, o.delta, pre, Np]
             x = np.array(r['coop_all'])
             xs_ = np.sort(x); n_ = len(xs_)
             e2 = 2 * np.sum((2 * np.arange(1, n_ + 1) - n_ - 1) * xs_) / n_ ** 2
@@ -480,13 +505,23 @@ def main(argv=None):
     NUM['width_SB'] = float(CR[CR.cls == 'SB'].width.mean())
 
     # ----------------------------------------------------------------------------- summary metadata
-    NUM['vh_ctx'] = int(len(V)); NUM['n_holm'] = len(fam); NUM['n_sim'] = int(len(SIM[0]['coop_all'])) if SIM else 0; NUM['nstart_full'] = 72
+    NUM['vh_ctx'] = int(len(V))
+    NUM['n_holm'] = len(fam)
+    counts = {len(r['coop_all']) for r in SIM}
+    if len(counts) != 1 or 0 in counts:
+        raise ValueError('Missing or inconsistent simulation counts')
+    NUM['n_sim'] = counts.pop()
+    by_fit = {f'{short(m)}|{c}': random_starts(r) for (m, c), r in full.items()}
+    NUM['nstart_by_fit'] = by_fit
+    counts = set(by_fit.values())
+    NUM['nstart_full'] = counts.pop() if len(counts) == 1 else None
     NUM['four_obs'] = float(CLP[(CLP.cls == 'SB') & (CLP.N == 4)].obs.mean())
     dc = cs['D'] - cs['C']; NUM['D_minus_C_npos'] = int((dc > 0).sum())
     NUM['n_phase_maps'] = len(PHS)
-    NUM['phase_maxdiff'] = float(max(max(abs(x['lo'][0] - x['hi'][0]) for x in r['rows']) for r in PHS))
+    NUM['phase_maxdiff'] = max(abs(lo - hi) for r in PHS for x in r['rows'] for lo, hi in zip(x['lo'], x['hi']))
     imp = [r['nll_first'] - r['nll'] for r in full.values() if 'nll_first' in r]
-    NUM['optcheck_n_changed'] = int(sum(i > 0.1 for i in imp)); NUM['optcheck_max'] = float(max(imp)) if imp else 0.0
+    NUM['optcheck_n_changed'] = sum(i > 0.1 for i in imp) if imp else None
+    NUM['optcheck_max'] = float(max(imp)) if imp else None
     NUM['optcheck_all'] = {f"{short(m)}|{c}": float(r['nll_first'] - r['nll']) for (m, c), r in full.items() if 'nll_first' in r}
     vf = os.path.join(RES, 'optcheck_verify5.json')
     NUM['optcheck_final'] = float(max(max(o['improvement'] for o in _load_json(vf)), 0.0)) if os.path.exists(vf) else None
@@ -513,7 +548,8 @@ def main(argv=None):
                      n_free_175_25=int(((GSd[['Npfree_D', 'Npfree_C']] >= 1.75) & (GSd[['Npfree_D', 'Npfree_C']] <= 2.5)).sum().sum()),
                      free_2_minus_true=float(np.mean([(GSd[f'llfree_2_{b}'] - GSd[f'llfree_true_{b}']).mean() for b in 'CD'])),
                      free_2_better=int(sum(((GSd[f'llfree_2_{b}'] - GSd[f'llfree_true_{b}']) > 0).sum() for b in 'CD')),
-                     free_2_minus_true_p=wil(np.r_[(GSd['llfree_2_C'] - GSd['llfree_true_C']).values, (GSd['llfree_2_D'] - GSd['llfree_true_D']).values]))
+                     free_2_minus_true_p=wil(((GSd['llfree_2_C'] - GSd['llfree_true_C']) +
+                                              (GSd['llfree_2_D'] - GSd['llfree_true_D'])) / 2))
     FZ = _load_json(os.path.join(RES, 'falsify.json'))
     fz = pd.DataFrame([dict(m=short(z['model']), gen=z['gen'], rep=z['rep'], Np_fixed=z['Np_hat'], Np_free=z['Np_hat_free']) for z in FZ])
     fz.to_csv(os.path.join(OUT, 'falsify.csv'), index=False)
@@ -525,7 +561,7 @@ def main(argv=None):
     # ----------------------------------------------------------------------------- per-decision predictions
     pred = []
     for (m, c), r in full.items():
-        files = [f for f in glob.glob(os.path.join(RAW, f'llm_{m}_*.json'))] + [os.path.join(NEW, f'llm_{m}_F.json')]
+        files = sorted(glob.glob(os.path.join(RAW, f'llm_{m}_*.json'))) + [os.path.join(NEW, f'llm_{m}_F.json')]
         Dm = ic.load_model_data(files)
         for b in ('A', 'B', 'E', 'F', 'C', 'D'):
             for Np in ([None, 2.0] if (c == 'BL' and b in 'CD') else [None]):

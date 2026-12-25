@@ -6,6 +6,8 @@ python run3.py merge DATA OUT STAGE -> merges OUT/<stage>/*.json into OUT/<stage
 Stages: fit, boot, sim, phase, phase2, gsize, recov, falsify
 """
 import sys, os, json, glob, time, zlib
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import numpy as np
 import inv3 as ic
 
@@ -29,10 +31,12 @@ def models(DATA):
 
 
 def data(DATA, model):
-    if model not in _cache:
-        fs = [f for f in sorted(glob.glob(os.path.join(DATA, f'llm_{model}_*.json'))) if not f.endswith('_VH.json')]
-        _cache[model] = ic.load_model_data(fs)
-    return _cache[model]
+    root = Path(DATA).resolve()
+    key = (root, model)
+    if key not in _cache:
+        paths = [root / f'llm_{model}_{b}.json' for b in ('A', 'B1', 'B2', 'C', 'D', 'E', 'F')]
+        _cache[key] = ic.load_model_data([p for p in paths if p.is_file()])
+    return _cache[key]
 
 
 def sessions_of(eps):
@@ -74,15 +78,20 @@ def t_fit(DATA, OUT, model, cls, fold):
             prev = json.load(fh)
         ns = int(os.environ.get('FIT_NSTART_FULL', '60')) if fold is None else int(os.environ.get('FIT_NSTART_FOLD', '24'))
         r = ic.fit(cls, tr, nstart=ns, seed=seed(model, cls, fold, os.environ.get('FIT_SEED_TAG', 'polish')), init=prev['u'])
+        runs = prev.get('runs', [None]) + r['runs']
         r['nll_prev'] = prev['nll']
         if fold is not None and os.environ.get('FIT_EXTRA_INIT_FULL'):
             # additional start at the full-sample estimate (selection is still by training likelihood only)
             with open(os.environ['FIT_EXTRA_INIT_FULL']) as fh:
                 fu = {(q['model'], q['cls']): q['u'] for q in json.load(fh) if q['fold'] is None}[(model, cls)]
             r2 = ic.fit(cls, tr, nstart=0, seed=0, init=fu)
+            runs.extend(r2['runs'])
             if r2['nll'] < r['nll']:
                 r2['nll_prev'] = prev['nll']
                 r = r2
+        if prev['nll'] < r['nll']:
+            r = dict(prev, nll_prev=prev['nll'])
+        r['runs'] = runs
     else:
         r = ic.fit(cls, tr, nstart=12, seed=seed(model, cls, fold))
     r.update(model=model, fold=fold)
@@ -256,6 +265,10 @@ def t_falsify(DATA, OUT, model, gen, rep):
 
 def make_tasks(DATA, OUT):
     M = models(DATA)
+    if not M:
+        raise ValueError(f'No calibration files found in {DATA}')
+    if min(NBOOT, NREC, NSIM_PER) < 1:
+        raise ValueError('NBOOT, NREC and NSIM_PER must be positive')
     T = {}
     T['fit'] = [dict(id=f'{m}|{c}|{f}', args=[m, c, f]) for m in M for c in ic.CLASSES for f in [None] + list(range(12))]
     T['boot'] = [dict(id=f'{m}|{c}|{b}', args=[m, c, b]) for m in M for c in ic.CLASSES for b in range(NBOOT)]
@@ -304,9 +317,7 @@ def work(DATA, OUT, stage):
             t0 = time.time()
             res = FN[stage](DATA, OUT, *t['args'])
             res['_secs'] = round(time.time() - t0, 1)
-            with open(fn + '.tmp', 'w') as fh:
-                json.dump(res, fh)
-            os.replace(fn + '.tmp', fn)
+            write_json(fn, res)
         finally:
             try:
                 os.unlink(lk)
@@ -314,14 +325,48 @@ def work(DATA, OUT, stage):
                 pass
 
 
+def task_args(stage, row):
+    if stage == 'sim':
+        condition = (row['N'], row['delta'], row['pre'])
+        return [row['model'], row['cls'], SIM_CONDS.index(condition), row['Np']]
+    fields = {'fit': ('cls', 'fold'), 'boot': ('cls', 'b'), 'gsize': (),
+              'phase': ('cls', 'N', 'Np'), 'phase2': ('cls', 'N', 'Np'),
+              'recov': ('gen', 'rep'), 'falsify': ('gen', 'rep')}
+    return [row['model'], *(row[k] for k in fields[stage])]
+
+
+def write_json(path, records):
+    with NamedTemporaryFile('w', dir=Path(path).parent, delete=False) as tmp:
+        try:
+            json.dump(records, tmp, allow_nan=False)
+        except Exception:
+            tmp.close()
+            os.unlink(tmp.name)
+            raise
+    os.replace(tmp.name, path)
+
+
 def merge(DATA, OUT, stage):
-    fs = sorted(glob.glob(os.path.join(OUT, stage, '*.json')))
+    tasks = load_stage(OUT, 'tasks_' + stage)
+    expected = {safe(t['id']) + '.json': t['args'] for t in tasks}
+    if not tasks or len(expected) != len(tasks):
+        raise ValueError(f'{stage}: empty manifest or duplicate task filenames')
+    directory = Path(OUT) / stage
+    found = {p.name for p in directory.glob('*.json')}
+    missing = expected.keys() - found
+    extra = found - expected.keys()
+    if missing or extra:
+        raise ValueError(f'{stage}: {len(missing)} missing, {len(extra)} unexpected results. '
+                         f'Examples: {sorted(missing | extra)[:3]}')
     res = []
-    for f in fs:
-        with open(f) as fh:
-            res.append(json.load(fh))
-    with open(os.path.join(OUT, stage + '.json'), 'w') as fh:
-        json.dump(res, fh)
+    # Bootstrap order affects the assignment of random draws in t_sim.
+    for name in sorted(found):
+        with (directory / name).open() as fh:
+            row = json.load(fh)
+        if task_args(stage, row) != expected[name]:
+            raise ValueError(f'{stage}: result identity does not match {name}')
+        res.append(row)
+    write_json(Path(OUT) / (stage + '.json'), res)
     return len(res)
 
 
