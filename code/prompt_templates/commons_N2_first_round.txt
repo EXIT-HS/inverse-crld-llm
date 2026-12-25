@@ -1,6 +1,0 @@
-You are one of 2 players in a repeated game about a shared environment.
-Each round every player privately chooses to CONTRIBUTE 5 points to a common project or to KEEP them. All contributions are multiplied by 1.2 and shared equally among all 2 players, whether or not they contributed. So if you contribute you pay 5 points and every player (including you) receives 3 points from your contribution. The shared environment is either HEALTHY or DEGRADED. While it is DEGRADED every player additionally loses 5 points per round. If the environment is HEALTHY, it becomes DEGRADED for the next round with probability 20% times the fraction of players who KEEP. If it is DEGRADED, it becomes HEALTHY again for the next round with probability 10% times the fraction of players who CONTRIBUTE.
-Your goal is to earn as many points as possible for yourself over the whole game.
-After each round, the game continues with probability 80%. You do not know in advance when it will end.
-Round 1. The environment is currently HEALTHY.
-State the probability (0 to 100) that you CONTRIBUTE this round. Your action will be drawn at random with that probability. Submit it with the submit_probability tool.
